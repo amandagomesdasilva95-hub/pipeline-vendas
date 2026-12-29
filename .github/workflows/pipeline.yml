@@ -1,0 +1,58 @@
+name: Pipeline diário
+
+on:
+  schedule:
+    - cron: "17 9 * * *" # todo dia às 6h17 de Brasília
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "imagens/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: pipeline # nunca duas cargas ao mesmo tempo
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21" }
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.13", cache: pip }
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  carga:
+    needs: testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21" }
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.13", cache: pip }
+      - run: pip install -r requirements.txt
+
+      # traz as tabelas da execução anterior; se a regra mudou ou o cache venceu, refaz tudo desde o início
+      - uses: actions/cache@v6
+        with:
+          path: lakehouse
+          key: lakehouse-${{ hashFiles('src/**', 'sql/**', 'dados/referencia/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lakehouse-${{ hashFiles('src/**', 'sql/**', 'dados/referencia/**') }}-
+
+      - name: Gerar os arquivos da origem até ontem
+        run: python src/gerar_origem.py
+        env: { TZ: America/Sao_Paulo }
+      - name: Executar bronze, silver, gold e testes de qualidade
+        run: python src/pipeline.py
+      - name: Publicar o resumo
+        run: cat saida/relatorio.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tabelas-gold
+          path: saida/

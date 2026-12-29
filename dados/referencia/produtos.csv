@@ -1,0 +1,14 @@
+id_produto_pk,nm_produto,nm_categoria,vl_custo_brl,vl_lista_brl
+101,Notebook 14,Informática,2450,3399
+102,Notebook 15,Informática,3100,4199
+103,Monitor 24,Informática,560,849
+104,Teclado sem fio,Acessórios,75,149
+105,Mouse sem fio,Acessórios,38,89
+106,Fone Bluetooth,Acessórios,110,229
+107,Carregador rápido,Acessórios,42,99
+108,Celular básico,Celulares,690,949
+109,Celular intermediário,Celulares,1280,1799
+110,Celular avançado,Celulares,3300,4499
+111,TV 43,TV e som,1390,1899
+112,TV 55,TV e som,2150,2899
+113,Caixa de som,TV e som,240,429
