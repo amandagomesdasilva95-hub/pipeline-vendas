@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de vendas | Amanda Gomes</title>
+<meta name="description" content="Receita, meta, margem e cancelamentos de uma rede de lojas fictícia, atualizados todo dia por um pipeline em PySpark.">
+<link rel="icon" href="marca/icone.svg">
+<link rel="stylesheet" href="marca/painel.css">
+</head>
+<body>
+<div class="pag">
+<header>
+  <div class="marca"><img src="marca/simbolo-fundo-escuro.svg" alt=""><div><h1>Painel de vendas</h1><p id="contexto">Rede de lojas fictícia</p></div></div>
+  <div class="filtros">
+    <label>Período<select id="per"><option value="">Meses fechados</option></select></label>
+    <label>Loja<select id="area"><option value="">Todas</option></select></label>
+  </div>
+</header>
+<nav role="tablist" aria-label="Páginas do painel"></nav>
+<main id="conteudo" role="tabpanel">
+  <p id="frase" aria-live="polite">Carregando os dados…</p>
+  <div class="cartoes"></div>
+  <div class="grafs"></div>
+</main>
+<footer><span id="fonte">Dados simulados, atualizados todo dia por um pipeline em PySpark. Receita não inclui vendas canceladas. Meses fechados: até 12. No mês em andamento, a meta é proporcional aos dias carregados. Clique na barra de uma loja para filtrar.</span>
+  <a href="https://github.com/amandagomesdasilva95-hub/pipeline-vendas">Ver código e regras de cálculo</a> · Amanda Gomes</footer>
+</div>
+<div id="dica"></div>
+<script src="marca/painel.js"></script>
+<script>
+"use strict";
+let D, MESES, ABERTO, ULTIMO, LOJAS;
+const reais = v => "R$ " + num(v), curto = v => v >= 1e6 ? "R$ " + num(v / 1e6, 2) + " mi" : v >= 1e4 ? "R$ " + num(v / 1e3) + " mil" : reais(v);
+const nomeMes = m => MES[+m.slice(5, 7) - 1] + "/" + m.slice(2, 4), soma = (ls, c) => ls.reduce((s, l) => s + l[c], 0);
+const diasNoMes = m => new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
+
+/* ---------- regras de cálculo: tudo parte dos mesmos meses (ms) e da mesma loja ---------- */
+const recorte = (ls, data, ms, loja) => ls.filter(l => ms.includes(l[data].slice(0, 7)) && (!loja || String(l.id_loja_fk) === loja));
+// mês em andamento: compara com a parte da meta que cabe nos dias já carregados
+const metaDe = (ms, loja) => D.metas.filter(l => ms.includes(l.dt_mes.slice(0, 7)) && (!loja || String(l.id_loja_fk) === loja))
+  .reduce((s, l) => s + l.vl_meta_brl * (l.st_mes_fechado ? 1 : +ULTIMO.slice(8) / diasNoMes(l.dt_mes)), 0);
+function resumo(ls, meta) {
+  const v = soma(ls, "qt_venda"), x = soma(ls, "qt_venda_cancelada"), r = soma(ls, "vl_receita_brl"), m = r - soma(ls, "vl_custo_brl"), c = soma(ls, "vl_cancelado_brl");
+  return {vendas: v, canceladas: x, receita: r, margem: m, pcMargem: r ? m / r : 0, cancelado: c, pcCancelado: v + x ? x / (v + x) : 0, ticket: v ? r / v : 0, meta, pcMeta: meta ? r / meta : 0};
+}
+const calc = (ms, loja) => resumo(recorte(D.vendas, "dt_venda", ms, loja), metaDe(ms, loja));
+const porLoja = (c, k) => LOJAS.map(([id, nome]) => ({id, nome, v: calc(c.ms, id)[k]})).sort((a, b) => b.v - a.v);
+const porCategoria = c => [...new Set(D.vendas.map(l => l.nm_categoria))].map(n => ({nome: n, ...resumo(c.ls.filter(l => l.nm_categoria === n))}));
+// vários meses: um ponto por mês; um mês só: um ponto por dia
+const datas = c => c.ms.length > 1 ? c.ms : [...new Set(recorte(D.recebidas, "dt_arquivo", c.ms).map(l => l.dt_arquivo))];
+const rotulo = d => d.length === 7 ? nomeMes(d) : d.slice(8) + "/" + d.slice(5, 7);
+const evolui = (c, ls, data, f) => datas(c).map(d => [rotulo(d), f(ls.filter(l => l[data].startsWith(d)), d)]);
+const quando = c => c.ms.length > 1 ? "por mês" : "por dia";
+
+/* ---------- páginas ---------- */
+const ABAS = [
+  ["Resumo", c => { const l = porLoja(c, "pcMeta"), pior = l[l.length - 1], falta = c.a.meta - c.a.receita; return {
+    frase: c.loja ? `${c.nome}: ${pct(c.a.pcMeta)} da meta, ${curto(Math.abs(falta))} ${falta > 0 ? "abaixo" : "acima"}.` : `A rede atingiu ${pct(c.a.pcMeta)} da meta. O menor resultado é da ${pior.nome}, com ${pct(pior.v)}.`,
+    cartoes: [["Receita", curto(c.a.receita), num(c.a.vendas) + " vendas"], ["Meta atingida", pct(c.a.pcMeta), "de " + curto(c.a.meta)], ["Margem", pct(c.a.pcMargem), curto(c.a.margem)], ["Cancelamento", pct(c.a.pcCancelado), curto(c.a.cancelado) + " cancelados"]],
+    graf() {
+      const meta = d => c.ms.length > 1 ? metaDe([d], c.loja) : metaDe(c.ms, c.loja) / datas(c).length;
+      linhas(`Receita e meta ${quando(c)}, em R$ mil`, [{nome: "Receita", cor: ROXO, dados: evolui(c, c.ls, "dt_venda", ls => soma(ls, "vl_receita_brl") / 1e3)}, {nome: "Meta", cor: AZUL, dados: datas(c).map(d => [rotulo(d), meta(d) / 1e3])}], num);
+      barras("Meta atingida por loja", l, pct, true, pior.nome); }}; }],
+  ["Produtos", c => { const k = porCategoria(c).sort((a, b) => b.receita - a.receita), m = k.slice().sort((a, b) => b.pcMargem - a.pcMargem); return {
+    frase: `${c.nome}: a categoria ${k[0].nome} traz ${pct(k[0].receita / c.a.receita)} da receita, mas ${m[0].nome === k[0].nome ? "também" : m[0].nome} tem a maior margem, ${pct(m[0].pcMargem)}.`.replace("mas também", "e também"),
+    cartoes: [["Maior receita", k[0].nome, curto(k[0].receita)], ["Maior margem", m[0].nome, pct(m[0].pcMargem)], ["Menor margem", m[m.length - 1].nome, pct(m[m.length - 1].pcMargem)], ["Ticket médio", reais(c.a.ticket), "por venda"]],
+    graf() { barras("Receita por categoria", k.map(x => ({nome: x.nome, v: x.receita})), curto, false); barras("Margem por categoria", m.map(x => ({nome: x.nome, v: x.pcMargem})), pct, false, m[0].nome); }}; }],
+  ["Cancelamentos", c => { const l = porLoja(c, "pcCancelado"), rede = calc(c.ms, ""), topo = l[0], parte = calc(c.ms, topo.id).cancelado / rede.cancelado; return {
+    frase: c.loja ? `${c.nome}: ${pct(c.a.pcCancelado)} das vendas foram canceladas, contra ${pct(rede.pcCancelado)} na rede.` : `${topo.nome} cancela ${pct(topo.v)} das vendas e concentra ${pct(parte)} do valor cancelado na rede.`,
+    cartoes: [["Vendas canceladas", num(c.a.canceladas), "de " + num(c.a.vendas + c.a.canceladas)], ["Taxa de cancelamento", pct(c.a.pcCancelado), `${pct(rede.pcCancelado)} na rede`], ["Valor cancelado", curto(c.a.cancelado), "fora da receita"], ["Parte da rede", pct(c.a.cancelado / rede.cancelado), "do valor cancelado"]],
+    graf() { colunas(`Valor cancelado ${quando(c)}, em R$ mil`, [{nome: "Valor cancelado", cor: ROXO, dados: evolui(c, c.ls, "dt_venda", ls => soma(ls, "vl_cancelado_brl") / 1e3)}], v => num(v, 1));
+      barras("Taxa de cancelamento por loja", l, pct, true, topo.nome); }}; }],
+  ["Qualidade dos dados", c => { const rec = recorte(D.recebidas, "dt_arquivo", c.ms, c.loja), rej = recorte(D.rejeitadas, "dt_arquivo", c.ms, c.loja), t = soma(rec, "qt_linha"), x = soma(rej, "qt_linha");
+    const mot = [...new Set(D.rejeitadas.map(l => l.ds_motivo_rejeicao))].map(n => ({nome: n[0].toUpperCase() + n.slice(1), v: soma(rej.filter(l => l.ds_motivo_rejeicao === n), "qt_linha")})).sort((a, b) => b.v - a.v); return {
+    frase: x ? `${c.nome}: ${num(x)} linhas com erro foram separadas antes de chegar aos indicadores.` : `${c.nome}: nenhuma linha com erro no período.`,
+    cartoes: [["Linhas recebidas", num(t), "do sistema de vendas"], ["Linhas rejeitadas", num(x), pct(x / t) + " do total"], ["Limite de rejeição", "10%", "acima disso, a carga para"], ["Dados até", ULTIMO.slice(8) + "/" + ULTIMO.slice(5, 7) + "/" + ULTIMO.slice(0, 4), "carga diária automática"]],
+    graf() { barras("Linhas rejeitadas por motivo", mot, num, false); colunas(`Linhas rejeitadas ${quando(c)}`, [{nome: "Rejeitadas", cor: ROXO, dados: evolui(c, rej, "dt_arquivo", ls => soma(ls, "qt_linha"))}], num); }}; }]];
+
+function desenhar() {
+  const per = $("#per").value, loja = $("#area").value, ms = per ? [per] : MESES.filter(m => m !== ABERTO).slice(-12);
+  const nome = loja ? LOJAS.find(l => l[0] === loja)[1] : "Rede", c = {ms, loja, nome, ls: recorte(D.vendas, "dt_venda", ms, loja), a: calc(ms, loja)};
+  mostrar({...ABAS[aba][1](c), contexto: `${nome}, ${per ? nomeMes(per) + (per === ABERTO ? ", mês em andamento" : "") : nomeMes(ms[0]) + " a " + nomeMes(ms[ms.length - 1])}, dados simulados`});
+}
+fetch("dados.json").then(r => { if (!r.ok) throw r.status; return r.json(); }).then(d => {
+  D = Object.fromEntries(Object.entries(d).map(([k, t]) => [k, abrir(t)]));
+  MESES = [...new Set(D.metas.map(l => l.dt_mes.slice(0, 7)))]; ULTIMO = D.recebidas[D.recebidas.length - 1].dt_arquivo;
+  ABERTO = D.metas.filter(l => !l.st_mes_fechado).map(l => l.dt_mes.slice(0, 7))[0];
+  LOJAS = [...new Map(D.metas.map(l => [String(l.id_loja_fk), l.nm_loja]))];
+  MESES.slice().reverse().forEach(m => $("#per").add(new Option(nomeMes(m) + (m === ABERTO ? " (em andamento)" : ""), m)));
+  LOJAS.forEach(([id, n]) => $("#area").add(new Option(n, id)));
+  iniciar(ABAS);
+}).catch(semDados);
+</script>
+</body>
+</html>

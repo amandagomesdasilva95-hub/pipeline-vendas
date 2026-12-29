@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  pages: read
 
 concurrency: pipeline # nunca duas cargas ao mesmo tempo
 
@@ -30,6 +31,8 @@ jobs:
     needs: testes
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      site: ${{ steps.site.outputs.ativo }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -56,3 +59,24 @@ jobs:
         with:
           name: tabelas-gold
           path: saida/
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: saida/painel }
+      - name: Verificar se o GitHub Pages está ativo
+        id: site
+        run: if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then echo "ativo=sim" >> "$GITHUB_OUTPUT"; fi
+        env: { GH_TOKEN: "${{ github.token }}" }
+
+  painel:
+    needs: carga
+    if: needs.carga.outputs.site == 'sim'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publicar.outputs.page_url }}
+    steps:
+      - id: publicar
+        uses: actions/deploy-pages@v5

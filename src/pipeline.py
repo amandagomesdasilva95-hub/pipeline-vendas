@@ -6,6 +6,7 @@ from pathlib import Path
 
 import bronze
 import gold
+import painel
 import qualidade
 import silver
 from comum import RAIZ, Lakehouse, criar_sessao
@@ -79,4 +80,5 @@ if __name__ == "__main__":
         df = df.orderBy(*[c for c in ("dt_venda", "dt_mes", "id_loja_fk", "nm_categoria", "ts_inicio_utc") if c in df.columns])
         with open(a.saida / f"{tabela}.csv", "w", newline="", encoding="utf-8") as f:
             csv.writer(f).writerows([df.columns, *df.collect()])
+    painel.publicar(lake, a.saida / "painel")
     print(texto)

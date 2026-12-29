@@ -6,6 +6,10 @@
 
 Pipeline em PySpark e Delta Lake que recebe um arquivo de vendas por dia e entrega receita, margem, meta e cancelamento prontos para uso. Roda sozinho todos os dias, carrega só o que é novo e separa os registros com erro antes que cheguem ao indicador.
 
+### [Abrir o painel de vendas](https://amandagomesdasilva95-hub.github.io/pipeline-vendas/)
+
+[![Resumo do painel de vendas](imagens/painel.png)](https://amandagomesdasilva95-hub.github.io/pipeline-vendas/)
+
 > **Todos os dados são simulados.** A rede de lojas é fictícia, e os padrões foram definidos no gerador de dados.
 
 ## Como funciona
@@ -18,7 +22,7 @@ flowchart LR
     V -->|com erro| R[Rejeitadas<br>com o motivo]
     S --> G[Gold<br>por dia e por mês]
     G --> Q{Testes de<br>qualidade}
-    Q -->|aprovado| C[Carga concluída]
+    Q -->|aprovado| C[Painel<br>atualizado]
     Q -->|reprovado| X[Carga falha<br>e avisa]
     C ~~~ E[" "]:::oculto ~~~ F[" "]:::oculto
     classDef oculto fill:none,stroke:none
@@ -85,7 +89,13 @@ O prefixo da coluna indica o tipo da informação: `id_` chave, `nm_` nome, `st_
 ## Qualidade
 
 - **6 testes nos dados, a cada carga:** por exemplo, nenhuma venda some entre a bronze e a silver, e a receita da gold é igual à da silver.
-- **9 testes no código, antes de cada carga:** cancelamento tardio, reenvio, queda no meio da execução e outros. Um deles confirma que carregar aos poucos dá o mesmo resultado que carregar tudo de uma vez.
+- **10 testes no código, antes de cada carga:** cancelamento tardio, reenvio, queda no meio da execução e outros. Um deles confirma que carregar aos poucos dá o mesmo resultado que carregar tudo de uma vez.
+
+## Painel
+
+O painel tem quatro páginas: resumo, produtos, cancelamentos e qualidade dos dados. Período e loja filtram todas elas. No mês em andamento, a meta é proporcional aos dias já carregados.
+
+A última etapa do pipeline publica o painel, então ele mostra sempre os dados até o dia anterior.
 
 ## Execução diária
 
@@ -100,6 +110,7 @@ As tabelas ficam guardadas entre uma execução e outra. Quando uma regra muda o
 | [`src/gerar_origem.py`](src/gerar_origem.py) | Simula o sistema de vendas, com erros e cancelamentos |
 | [`src/bronze.py`](src/bronze.py), [`src/silver.py`](src/silver.py), [`src/gold.py`](src/gold.py) | Uma etapa por arquivo |
 | [`src/qualidade.py`](src/qualidade.py) | Testes nas tabelas prontas |
+| [`src/painel.py`](src/painel.py), [`painel/`](painel/index.html) | Dados e páginas do painel |
 | [`src/pipeline.py`](src/pipeline.py) | Ordem das etapas, registro da execução e resumo |
 | [`src/comum.py`](src/comum.py) | Sessão do Spark e acesso às tabelas |
 | [`sql/`](sql/) | Regras de negócio da gold |
@@ -117,6 +128,8 @@ python src/pipeline.py
 python -m pytest
 ```
 
+Para ver o painel no seu computador, rode `python -m http.server -d saida/painel` e abra `http://localhost:8000`.
+
 ## Limites
 
 - O volume é pequeno, cerca de 110 linhas por dia. O desenho serve para volumes maiores, mas o desempenho não foi medido neles.
@@ -124,4 +137,4 @@ python -m pytest
 
 ## Tecnologias
 
-PySpark, SQL, Delta Lake, pytest e GitHub Actions.
+PySpark, SQL, Delta Lake, pytest, JavaScript, GitHub Actions e GitHub Pages.

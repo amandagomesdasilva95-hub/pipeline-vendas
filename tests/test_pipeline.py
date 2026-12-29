@@ -1,9 +1,11 @@
 """Testes do pipeline com situações reais: reenvio, cancelamento, erro na origem e falha no meio da carga."""
+import json
 from datetime import date
 
 import pytest
 
 import gold
+import painel
 import pipeline
 from comum import Lakehouse
 from gerar_origem import CABECALHO, gerar
@@ -105,3 +107,13 @@ def test_falha_no_meio_e_retomada_na_proxima_execucao(lake, origem, monkeypatch)
     assert pipeline.executar(lake, origem)["qt_arquivo"] == 1
     assert lake.ler("tb_bronze_vendas").count() == 1
     assert receita(lake) == {"2026-07-01": 100.0}
+
+
+def test_painel_mostra_a_mesma_receita_da_gold(lake, origem, tmp_path):
+    gravar(origem, "2026-07-01", venda("1"), venda("2", loja=5, valor="250,50"), venda("3", situacao="Cancelada"))
+    pipeline.executar(lake, origem)
+    painel.publicar(lake, tmp_path / "painel")
+    vendas = json.loads((tmp_path / "painel/dados.json").read_text(encoding="utf-8"))["vendas"]
+    receita_painel = sum(l[vendas["colunas"].index("vl_receita_brl")] for l in vendas["linhas"])
+    assert receita_painel == sum(receita(lake).values()) == 350.5
+    assert (tmp_path / "painel/index.html").exists()
