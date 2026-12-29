@@ -20,6 +20,8 @@ flowchart LR
     G --> Q{Testes de<br>qualidade}
     Q -->|aprovado| C[Carga concluída]
     Q -->|reprovado| X[Carga falha<br>e avisa]
+    C ~~~ E[" "]:::oculto
+    classDef oculto fill:none,stroke:none
 ```
 
 | Problema real | Como o pipeline resolve |
